@@ -110,7 +110,7 @@ end = struct
   end
 
   type t =
-    | Reg of int
+    | Reg of Reg_class.Reg_id.t
     | Stack of Stack.t
 
   let of_reg reg =
