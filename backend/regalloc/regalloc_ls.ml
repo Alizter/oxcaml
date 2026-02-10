@@ -131,7 +131,7 @@ let allocate_free_register : State.t -> Interval.t -> spilling_reg =
     | num_available_registers ->
       let available = Array.make num_available_registers true in
       let num_still_available = ref num_available_registers in
-      let set_not_available (r : Reg_class.Reg_id.t) : unit =
+      let set_not_available (r : Reg_class.Phys_reg.t) : unit =
         let idx = Reg_class.reg_index_in_class reg_class r in
         if available.(idx) then decr num_still_available;
         available.(idx) <- false;
@@ -166,7 +166,7 @@ let allocate_free_register : State.t -> Interval.t -> spilling_reg =
         then (
           indent ();
           log "assigning %d to register %a"
-            (phys_reg : Reg_class.Reg_id.t :> int)
+            (phys_reg : Reg_class.Phys_reg.t :> int)
             Printreg.reg reg;
           dedent ());
         Not_spilling
@@ -178,7 +178,7 @@ let allocate_free_register : State.t -> Interval.t -> spilling_reg =
         else if available.(idx)
         then
           do_assign
-            ~phys_reg:(Reg_class.reg_id reg_class ~reg_index_in_class:idx)
+            ~phys_reg:(Reg_class.phys_reg reg_class ~reg_index_in_class:idx)
         else assign_first (succ idx)
       in
       (* assigns the available register with the highest affinity *)

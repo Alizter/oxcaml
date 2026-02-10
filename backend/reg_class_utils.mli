@@ -5,7 +5,7 @@ module type T = sig
   (** The "enum" representing the different classes. *)
   type t
 
-  module Reg_id : sig
+  module Phys_reg : sig
     type t = private int
 
     include Identifiable.S with type t := t
@@ -16,15 +16,15 @@ module type T = sig
   (** The list of all classes. *)
   val all : t list
 
-  val reg_index_in_class : t -> Reg_id.t -> int
+  val reg_index_in_class : t -> Phys_reg.t -> int
 
-  val reg_id : t -> reg_index_in_class:int -> Reg_id.t
+  val phys_reg : t -> reg_index_in_class:int -> Phys_reg.t
 
   val num_available_registers : t -> int
 
   val num_registers : t -> int
 
-  val register_name : Cmm.machtype_component -> Reg_id.t -> string
+  val register_name : Cmm.machtype_component -> Phys_reg.t -> string
 
   val equal : t -> t -> bool
 
@@ -34,7 +34,7 @@ module type T = sig
 
   val of_machtype : Cmm.machtype_component -> t
 
-  val dwarf_reg_number : Cmm.machtype_component -> Reg_id.t -> int option
+  val dwarf_reg_number : Cmm.machtype_component -> Phys_reg.t -> int option
 end
 
 (** Definition of tables with register classes as keys. All register classes are

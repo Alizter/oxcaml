@@ -9,7 +9,7 @@
     this basic version already seems useful, in particular for the linscan and
     greedy allocators. *)
 
-type phys_reg = Reg_class.Reg_id.t
+type phys_reg = Reg_class.Phys_reg.t
 
 type affinity =
   { priority : int;

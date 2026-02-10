@@ -116,18 +116,18 @@ let ymm_reg_name = Array.init 16 (fun i -> X86_ast.YMM i)
 
 let zmm_reg_name = Array.init 16 (fun i -> X86_ast.ZMM i)
 
-let register_name typ reg_id : X86_ast.arg =
+let register_name typ phys_reg : X86_ast.arg =
   match (typ : Cmm.machtype_component) with
   | Int | Val | Addr ->
-    Reg64 int_reg_name.(Reg_class.reg_index_in_class GPR reg_id)
+    Reg64 int_reg_name.(Reg_class.reg_index_in_class GPR phys_reg)
   | Float | Float32 | Vec128 | Valx2 ->
-    Regf xmm_reg_name.(Reg_class.reg_index_in_class SIMD reg_id)
+    Regf xmm_reg_name.(Reg_class.reg_index_in_class SIMD phys_reg)
   | Vec256 ->
     I.require_vec256 ();
-    Regf ymm_reg_name.(Reg_class.reg_index_in_class SIMD reg_id)
+    Regf ymm_reg_name.(Reg_class.reg_index_in_class SIMD phys_reg)
   | Vec512 ->
     I.require_vec512 ();
-    Regf zmm_reg_name.(Reg_class.reg_index_in_class SIMD reg_id)
+    Regf zmm_reg_name.(Reg_class.reg_index_in_class SIMD phys_reg)
 
 let phys_rax = phys_reg Int 0
 
@@ -394,7 +394,7 @@ let x86_data_type_for_stack_slot : Cmm.machtype_component -> X86_ast.data_type =
 let reg : Reg.t -> X86_ast.arg =
  fun reg ->
   match reg with
-  | { loc = Reg.Reg reg_id; typ = ty; _ } -> register_name ty reg_id
+  | { loc = Reg.Reg phys_reg; typ = ty; _ } -> register_name ty phys_reg
   | { loc = Stack (Domainstate n); typ = ty; _ } ->
     let ofs = n + (Domainstate.(idx_of_field Domain_extra_params) * 8) in
     mem64 (x86_data_type_for_stack_slot ty) ofs (Scalar R14)
@@ -520,14 +520,14 @@ let record_frame_label live dbg =
   Reg.Set.iter
     (fun (r : Reg.t) ->
       match r with
-      | { typ = Val; loc = Reg reg_id; _ } ->
-        let reg_offset = Reg_class.gc_regs_offset ~simd Val reg_id in
+      | { typ = Val; loc = Reg phys_reg; _ } ->
+        let reg_offset = Reg_class.gc_regs_offset ~simd Val phys_reg in
         live_offset := encode_reg_offset reg_offset :: !live_offset
       | { typ = Val; loc = Stack s; _ } as reg ->
         live_offset
           := slot_offset s (Stack_class.of_machtype reg.typ) :: !live_offset
-      | { typ = Valx2; loc = Reg reg_id; _ } ->
-        let reg_offset = Reg_class.gc_regs_offset ~simd Valx2 reg_id in
+      | { typ = Valx2; loc = Reg phys_reg; _ } ->
+        let reg_offset = Reg_class.gc_regs_offset ~simd Valx2 phys_reg in
         live_offset
           := encode_reg_offset reg_offset
              :: encode_reg_offset (reg_offset + 1)
@@ -2408,7 +2408,7 @@ let emit_instr ~first ~fallthrough i =
        so we must be careful not to clobber it before use. *)
     let tmp1, tmp2 =
       if
-        Reg.equal_location i.arg.(0).loc (Reg (Reg_class.Reg_id.of_int 0))
+        Reg.equal_location i.arg.(0).loc (Reg (Reg_class.Phys_reg.of_int 0))
         (* rax *)
       then phys_rdx, phys_rax
       else phys_rax, phys_rdx

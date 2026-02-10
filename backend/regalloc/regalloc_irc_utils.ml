@@ -109,7 +109,7 @@ module InstrWorkList = struct
 end
 
 module Color = struct
-  type t = Reg_class.Reg_id.t
+  type t = Reg_class.Phys_reg.t
 end
 
 module Edge = Regalloc_interf_graph.Edge

@@ -27,7 +27,7 @@ module T = struct
   let all =
     [GPR; (* general-purpose registers *) SIMD (* xmm/ymm/zmm registers *)]
 
-  module Reg_id = struct
+  module Phys_reg = struct
     include Numbers.Int
 
     let of_int = Fun.id
@@ -35,10 +35,10 @@ module T = struct
 
   let[@inline] reg_class_base = function GPR -> 0 | SIMD -> 100
 
-  let[@inline] reg_index_in_class : t -> Reg_id.t -> int =
+  let[@inline] reg_index_in_class : t -> Phys_reg.t -> int =
    fun t rid -> rid - reg_class_base t
 
-  let[@inline] reg_id : t -> reg_index_in_class:int -> Reg_id.t =
+  let[@inline] phys_reg : t -> reg_index_in_class:int -> Phys_reg.t =
    fun t ~reg_index_in_class -> reg_class_base t + reg_index_in_class
 
   let num_available_registers : t -> int = function
@@ -90,10 +90,10 @@ module T = struct
     | Val | Int | Addr -> GPR
     | Float | Float32 | Vec128 | Vec256 | Vec512 | Valx2 -> SIMD
 
-  let dwarf_reg_number : Cmm.machtype_component -> Reg_id.t -> int option =
-   fun typ reg_id ->
+  let dwarf_reg_number : Cmm.machtype_component -> Phys_reg.t -> int option =
+   fun typ phys_reg ->
     let reg_class = of_machtype typ in
-    let reg_index = reg_index_in_class reg_class reg_id in
+    let reg_index = reg_index_in_class reg_class phys_reg in
     let num_hard_regs = num_available_registers reg_class in
     (* This [None] case isn't an error to cover situations such as used to be
        found in the i386 backend where [num_available_registers] does not extend
@@ -104,13 +104,13 @@ module T = struct
     else Some (dwarf_register_numbers reg_class).(reg_index)
 
   let[@inline] gc_regs_offset ~(simd : Save_simd_regs.t)
-      (typ : Cmm.machtype_component) (reg_id : Reg_id.t) =
+      (typ : Cmm.machtype_component) (phys_reg : Phys_reg.t) =
     (* Given register with type [typ] and index [reg_index], return the offset
        (the number of [value] slots, not their size in bytes) of the register
        from the [gc_regs] pointer during GC at runtime. Keep in sync with
        [amd64.S]. *)
     let reg_class = of_machtype typ in
-    let index = reg_index_in_class reg_class reg_id in
+    let index = reg_index_in_class reg_class phys_reg in
     match reg_class with
     | GPR -> index
     | SIMD ->

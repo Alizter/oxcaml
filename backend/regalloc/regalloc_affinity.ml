@@ -2,7 +2,7 @@
 
 open! Int_replace_polymorphic_compare
 module DLL = Oxcaml_utils.Doubly_linked_list
-module Phys_reg = Reg_class.Reg_id
+module Phys_reg = Reg_class.Phys_reg
 
 type phys_reg = Phys_reg.t
 

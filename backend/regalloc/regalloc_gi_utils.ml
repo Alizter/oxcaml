@@ -371,7 +371,7 @@ module Hardware_register = struct
       reg_index_in_class
 
   let reg_location_of_location { reg_class; reg_index_in_class } =
-    Reg.Reg (Reg_class.reg_id reg_class ~reg_index_in_class)
+    Reg.Reg (Reg_class.phys_reg reg_class ~reg_index_in_class)
 
   type assigned =
     { pseudo_reg : Reg.t;
@@ -433,10 +433,10 @@ module Hardware_registers = struct
 
   let of_reg (t : t) (reg : Reg.t) : Hardware_register.t option =
     match reg.loc with
-    | Reg reg_id ->
+    | Reg phys_reg ->
       let reg_class : Reg_class.t = Reg_class.of_machtype reg.typ in
       let reg_index_in_class : int =
-        Reg_class.reg_index_in_class reg_class reg_id
+        Reg_class.reg_index_in_class reg_class phys_reg
       in
       let hw_regs = Reg_class.Tbl.find t reg_class in
       if reg_index_in_class < Array.length hw_regs

@@ -65,7 +65,7 @@ let hard_reg_gen typ =
   let n = Reg_class.num_registers reg_class in
   let v = Array.make n Reg.dummy in
   for i = 0 to n - 1 do
-    let reg = Reg.Reg (Reg_class.reg_id reg_class ~reg_index_in_class:i) in
+    let reg = Reg.Reg (Reg_class.phys_reg reg_class ~reg_index_in_class:i) in
     v.(i) <- Reg.create_at_location typ reg
   done;
   v

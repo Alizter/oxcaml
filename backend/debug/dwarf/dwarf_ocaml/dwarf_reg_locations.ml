@@ -25,8 +25,8 @@ let reg_location_description (reg : Reg.t) ~(offset : Stack_reg_offset.t option)
   match reg.loc with
   | Unknown ->
     Misc.fatal_errorf "Register without location: %a" Printreg.reg reg
-  | Reg reg_id ->
-    Reg_class.dwarf_reg_number reg.typ reg_id
+  | Reg phys_reg ->
+    Reg_class.dwarf_reg_number reg.typ phys_reg
     |> Option.map (fun dwarf_reg_number ->
         let location_description =
           if not need_rvalue

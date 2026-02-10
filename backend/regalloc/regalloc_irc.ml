@@ -10,9 +10,9 @@ let filter_unavailable : Reg.t array -> Reg.t array =
   let is_available (reg : Reg.t) : bool =
     match reg.loc with
     | Unknown -> true
-    | Reg reg_id ->
+    | Reg phys_reg ->
       let reg_class = Reg_class.of_machtype reg.typ in
-      Reg_class.reg_index_in_class reg_class reg_id
+      Reg_class.reg_index_in_class reg_class phys_reg
       < Reg_class.num_available_registers reg_class
     | Stack _ -> true
   in
@@ -387,7 +387,7 @@ let assign_colors : State.t -> Cfg_with_layout.t -> unit =
         State.add_spilled_nodes state n)
       else (
         State.add_colored_nodes state n;
-        let c = Reg_class.reg_id reg_class ~reg_index_in_class:first_avail in
+        let c = Reg_class.phys_reg reg_class ~reg_index_in_class:first_avail in
         if debug then log "coloring with %d" (c :> int);
         State.set_color state n (Some c));
       if debug then dedent ());

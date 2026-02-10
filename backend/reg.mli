@@ -61,7 +61,7 @@ type t = private
 
 and location =
   | Unknown
-  | Reg of Reg_class.Reg_id.t
+  | Reg of Reg_class.Phys_reg.t
   | Stack of stack_location
 
 and stack_location =

@@ -8,7 +8,7 @@ module T = struct
   let all =
     [Int64; (* general purpose registers *) Float128 (* neon registers *)]
 
-  module Reg_id = struct
+  module Phys_reg = struct
     include Numbers.Int
 
     let of_int = Fun.id
@@ -16,10 +16,10 @@ module T = struct
 
   let reg_class_base = function Int64 -> 0 | Float128 -> 100
 
-  let reg_index_in_class : t -> Reg_id.t -> int =
+  let reg_index_in_class : t -> Phys_reg.t -> int =
    fun t rid -> rid - reg_class_base t
 
-  let reg_id : t -> reg_index_in_class:int -> Reg_id.t =
+  let phys_reg : t -> reg_index_in_class:int -> Phys_reg.t =
    fun t ~reg_index_in_class -> reg_class_base t + reg_index_in_class
 
   let num_available_registers : t -> int = function
@@ -91,10 +91,10 @@ module T = struct
     | Vec128 | Valx2 -> Float128
     | Vec256 | Vec512 -> Misc.fatal_error "arm64: got 256/512 bit vector"
 
-  let dwarf_reg_number : Cmm.machtype_component -> Reg_id.t -> int option =
-   fun typ reg_id ->
+  let dwarf_reg_number : Cmm.machtype_component -> Phys_reg.t -> int option =
+   fun typ phys_reg ->
     let reg_class = of_machtype typ in
-    let reg_index = reg_index_in_class reg_class reg_id in
+    let reg_index = reg_index_in_class reg_class phys_reg in
     let num_hard_regs = num_available_registers reg_class in
     (* This [None] case isn't an error to cover situations such as used to be
        found in the i386 backend where [num_available_registers] does not extend
