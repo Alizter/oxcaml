@@ -30,6 +30,8 @@ module T = struct
   module Phys_reg = struct
     include Numbers.Int
 
+    let to_int = Fun.id
+
     let of_int = Fun.id
   end
 

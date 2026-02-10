@@ -160,7 +160,7 @@ let[@inline] reset state ~new_inst_temporaries ~new_block_temporaries =
           (Reg.Tbl.find state.reg_work_list reg)
           RegWorkList.Precolored);
       (match reg.Reg.loc, Reg.Tbl.find state.reg_color reg with
-      | Reg color, Some color' -> assert ((color :> int) = (color' :> int))
+      | Reg color, Some color' -> assert (Reg_class.Phys_reg.equal color color')
       | Reg _, None -> assert false
       | (Unknown | Stack _), _ -> assert false);
       Reg.Tbl.replace state.reg_alias reg None;
@@ -531,7 +531,10 @@ let update_register_locations state =
           (* because of rewrites, the register may no longer be present *)
           ()
         | Some color ->
-          if debug then log "updating %a to %d" Printreg.reg reg (color :> int);
+          if debug
+          then
+            log "updating %a to %d" Printreg.reg reg
+              (Reg_class.Phys_reg.to_int color);
           Reg.set_loc reg (Reg color)))
 
 let[@inline] check_disjoint sets ~is_disjoint =

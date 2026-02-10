@@ -363,7 +363,10 @@ let assign_colors : State.t -> Cfg_with_layout.t -> unit =
             match State.color state alias with
             | None -> assert false
             | Some color ->
-              if debug then log "color %d is not available" (color :> int);
+              if debug
+              then
+                log "color %d is not available"
+                  (Reg_class.Phys_reg.to_int color);
               if
                 Array.unsafe_get ok_colors
                   (Reg_class.reg_index_in_class reg_class color)
@@ -388,7 +391,7 @@ let assign_colors : State.t -> Cfg_with_layout.t -> unit =
       else (
         State.add_colored_nodes state n;
         let c = Reg_class.phys_reg reg_class ~reg_index_in_class:first_avail in
-        if debug then log "coloring with %d" (c :> int);
+        if debug then log "coloring with %d" (Reg_class.Phys_reg.to_int c);
         State.set_color state n (Some c));
       if debug then dedent ());
   State.iter_coalesced_nodes state ~f:(fun n ->

@@ -405,7 +405,7 @@ let reg : Reg.t -> X86_ast.arg =
   | { loc = Unknown; _ } -> assert false
 
 let reg64 = function
-  | { loc = Reg.Reg r; _ } -> int_reg_name.((r :> int))
+  | { loc = Reg.Reg r; _ } -> int_reg_name.(Reg_class.Phys_reg.to_int r)
   | { loc = Stack _ | Unknown; _ } -> assert false
 
 let res i n = reg i.res.(n)
@@ -422,7 +422,8 @@ let reg_low_32_name = Array.map (fun r -> X86_ast.Reg32 r) int_reg_name
 
 let emit_subreg tbl typ r =
   match r.loc with
-  | Reg.Reg r when (r :> int) < 13 -> tbl.((r :> int))
+  | Reg.Reg r when Reg_class.Phys_reg.to_int r < 13 ->
+    tbl.(Reg_class.Phys_reg.to_int r)
   | Stack s ->
     mem64 typ (slot_offset s (Stack_class.of_machtype r.Reg.typ)) (Scalar RSP)
   | Reg _ | Unknown -> assert false

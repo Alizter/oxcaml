@@ -3,12 +3,14 @@
 module List = ListLabels
 
 module type T = sig
-  type t
+  type t [@@immediate]
 
   module Phys_reg : sig
-    type t = private int
+    type t [@@immediate]
 
     include Identifiable.S with type t := t
+
+    val to_int : t -> int
 
     val of_int : int -> t
   end

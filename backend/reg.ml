@@ -76,7 +76,7 @@ let format_stack_location fmt loc =
 let format_location fmt loc =
   match loc with
   | Unknown -> Format.fprintf fmt "unknown"
-  | Reg i -> Format.fprintf fmt "reg %d" (i :> int)
+  | Reg i -> Format.fprintf fmt "reg %d" (Reg_class.Phys_reg.to_int i)
   | Stack s -> Format.fprintf fmt "stack (%a)" format_stack_location s
 
 type reg = t

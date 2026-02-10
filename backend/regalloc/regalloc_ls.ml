@@ -166,7 +166,7 @@ let allocate_free_register : State.t -> Interval.t -> spilling_reg =
         then (
           indent ();
           log "assigning %d to register %a"
-            (phys_reg : Reg_class.Phys_reg.t :> int)
+            (Reg_class.Phys_reg.to_int phys_reg)
             Printreg.reg reg;
           dedent ());
         Not_spilling
