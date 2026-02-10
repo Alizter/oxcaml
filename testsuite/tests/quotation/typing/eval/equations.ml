@@ -189,27 +189,9 @@ val f :
 let f (x : <[('a. 'a -> 'a) -> int]> expr)
     : ('a. <[ $('a) -> $('a) ]> eval) -> int = eval x
 [%%expect {|
-Line 1:
-Error: Values do not match:
-         val f :
-           <[('a. 'a -> 'a) -> int]> expr ->
-           ('a. <[$('a) -> $('a)]> eval) -> int
-       is not included in
-         val f :
-           <[('a. 'a -> 'a) -> int]> expr ->
-           ('a. <[$('a) -> $('a)]> eval) -> int
-       The type
-         "<[('a. 'a -> 'a) -> int]> expr ->
-         ('a. <[$('a) -> $('a)]> eval) -> int"
-       is not compatible with the type
-         "<[('a. 'a -> 'a) -> int]> expr ->
-         ('a. <[$('a) -> $('a)]> eval) -> int"
-       Type "<[$('a) -> $('a)]> eval" = "<[$('a0) eval]> -> <[$('a) eval]>"
-       is not compatible with type
-         "<[$('a1) -> $('a1)]> eval" = "<[$('a2) eval]> -> <[$('a1) eval]>"
-       Type "<[$('a3) eval]>" = "'a3 eval" is not compatible with type
-         "<[$('a1) eval]>" = "'a1 eval"
-       Type "'a3" is not compatible with type "'a1"
+val f :
+  <[('a. 'a -> 'a) -> int]> expr -> ('a. <[$('a) -> $('a)]> eval) -> int =
+  <fun>
 |}]
 (* fully re-staged *)
 let f (x : <[('a. 'a -> 'a) -> int]> expr)
@@ -222,32 +204,11 @@ val f : <[('a. 'a -> 'a) -> int]> expr -> ('a. 'a eval -> 'a eval) -> int =
 let f (x : <[('a. 'a -> $('b) -> 'a) -> $('b)]> expr)
     : ('a. <[ $('a) -> $('b) -> $('a) ]> eval) -> 'b eval = eval x
 [%%expect {|
-Line 1:
-Error: Values do not match:
-         val f :
-           ('b : any).
-             <[('a. 'a -> $('b) -> 'a) -> $('b)]> expr ->
-             ('a. <[$('a) -> $('b) -> $('a)]> eval) -> 'b eval
-       is not included in
-         val f :
-           ('b : any).
-             <[('a. 'a -> $('b) -> 'a) -> $('b)]> expr ->
-             ('a. <[$('a) -> $('b) -> $('a)]> eval) -> 'b eval
-       The type
-         "<[('a. 'a -> $('b) -> 'a) -> $('b)]> expr ->
-         ('a. <[$('a) -> $('b) -> $('a)]> eval) -> 'b eval"
-       is not compatible with the type
-         "<[('a. 'a -> $('b) -> 'a) -> $('b)]> expr ->
-         ('a. <[$('a) -> $('b) -> $('a)]> eval) -> 'b eval"
-       Type
-         "<[$('a) -> $('b) -> $('a)]> eval" =
-           "<[$('a0) eval]> -> <[($('b) -> $('a)) eval]>"
-       is not compatible with type
-         "<[$('a1) -> $('b) -> $('a1)]> eval" =
-           "<[$('a2) eval]> -> <[($('b) -> $('a1)) eval]>"
-       Type "<[$('a3) eval]>" = "'a3 eval" is not compatible with type
-         "<[$('a1) eval]>" = "'a1 eval"
-       Type "'a3" is not compatible with type "'a1"
+val f :
+  ('b : any).
+    <[('a. 'a -> $('b) -> 'a) -> $('b)]> expr ->
+    ('a. <[$('a) -> $('b) -> $('a)]> eval) -> 'b eval =
+  <fun>
 |}]
 (* nested quantifiers *)
 let f (x : <[('a. ('b. 'a -> 'b) -> 'a) -> unit]> expr)
