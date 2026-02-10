@@ -20,12 +20,14 @@ module Save_simd_regs = struct
 end
 
 module T = struct
-  type t =
-    | GPR
-    | SIMD
+  type _ reg_class =
+    | GPR : [`GPR] reg_class
+    | SIMD : [`SIMD] reg_class
+
+  type t = P : _ reg_class -> t [@@unboxed]
 
   let all =
-    [GPR; (* general-purpose registers *) SIMD (* xmm/ymm/zmm registers *)]
+    [P GPR; (* general-purpose registers *) P SIMD (* xmm/ymm/zmm registers *)]
 
   module Phys_reg = struct
     include Numbers.Int
@@ -35,7 +37,7 @@ module T = struct
     let of_int = Fun.id
   end
 
-  let[@inline] reg_class_base = function GPR -> 0 | SIMD -> 100
+  let[@inline] reg_class_base = function P GPR -> 0 | P SIMD -> 100
 
   let[@inline] reg_index_in_class : t -> Phys_reg.t -> int =
    fun t rid -> rid - reg_class_base t
@@ -44,10 +46,10 @@ module T = struct
    fun t ~reg_index_in_class -> reg_class_base t + reg_index_in_class
 
   let num_available_registers : t -> int = function
-    | GPR -> if Config.with_frame_pointers then 12 else 13
-    | SIMD -> 16
+    | P GPR -> if Config.with_frame_pointers then 12 else 13
+    | P SIMD -> 16
 
-  let num_registers : t -> int = function GPR -> 13 | SIMD -> 16
+  let num_registers : t -> int = function P GPR -> 13 | P SIMD -> 16
 
   (** See "System V Application Binary Interface, AMD64 Architecture Processor
       Supplement" (www.x86-64.org/documentation/abi.pdf) page 57, fig. 3.36. *)
@@ -57,8 +59,8 @@ module T = struct
     [| 17; 18; 19; 20; 21; 22; 23; 24; 25; 26; 27; 28; 29; 30; 31; 32 |]
 
   let dwarf_register_numbers = function
-    | GPR -> gpr_dwarf_reg_numbers
-    | SIMD -> simd_dwarf_reg_numbers
+    | P GPR -> gpr_dwarf_reg_numbers
+    | P SIMD -> simd_dwarf_reg_numbers
 
   let[@ocamlformat "disable"] gpr_name =
     match Config.ccomp_type with
@@ -83,14 +85,15 @@ module T = struct
   let register_name ty r =
     (* If the ID doesn't match the type, the array access will raise. *)
     match (ty : Cmm.machtype_component) with
-    | Int | Addr | Val -> gpr_name.(reg_index_in_class GPR r)
-    | Float | Float32 | Vec128 | Valx2 -> xmm_name.(reg_index_in_class SIMD r)
-    | Vec256 -> ymm_name.(reg_index_in_class SIMD r)
-    | Vec512 -> zmm_name.(reg_index_in_class SIMD r)
+    | Int | Addr | Val -> gpr_name.(reg_index_in_class (P GPR) r)
+    | Float | Float32 | Vec128 | Valx2 ->
+      xmm_name.(reg_index_in_class (P SIMD) r)
+    | Vec256 -> ymm_name.(reg_index_in_class (P SIMD) r)
+    | Vec512 -> zmm_name.(reg_index_in_class (P SIMD) r)
 
   let of_machtype : Cmm.machtype_component -> t = function
-    | Val | Int | Addr -> GPR
-    | Float | Float32 | Vec128 | Vec256 | Vec512 | Valx2 -> SIMD
+    | Val | Int | Addr -> P GPR
+    | Float | Float32 | Vec128 | Vec256 | Vec512 | Valx2 -> P SIMD
 
   let dwarf_reg_number : Cmm.machtype_component -> Phys_reg.t -> int option =
    fun typ phys_reg ->
@@ -114,8 +117,8 @@ module T = struct
     let reg_class = of_machtype typ in
     let index = reg_index_in_class reg_class phys_reg in
     match reg_class with
-    | GPR -> index
-    | SIMD ->
+    | P GPR -> index
+    | P SIMD ->
       let slot_size_in_vals =
         match simd with
         | Save_none ->
@@ -147,16 +150,16 @@ module T = struct
   let equal : t -> t -> bool =
    fun left right ->
     match left, right with
-    | GPR, GPR -> true
-    | SIMD, SIMD -> true
-    | (GPR | SIMD), _ -> false
+    | P GPR, P GPR -> true
+    | P SIMD, P SIMD -> true
+    | P (GPR | SIMD), _ -> false
 
-  let hash : t -> int = function GPR -> 0 | SIMD -> 1
+  let hash : t -> int = function P GPR -> 0 | P SIMD -> 1
 
   let print : Format.formatter -> t -> unit =
    fun ppf reg_class ->
     Format.fprintf ppf "%s"
-      (match reg_class with GPR -> "GPR" | SIMD -> "SIMD")
+      (match reg_class with P GPR -> "GPR" | P SIMD -> "SIMD")
 end
 
 include T

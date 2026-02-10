@@ -1,12 +1,14 @@
 [@@@ocaml.warning "+a-40-41-42"]
 
-type t =
-  | GPR
+type _ reg_class =
+  | GPR : [`GPR] reg_class
     (* 64-bit integer registers. The same name is used regardless of the width
        of the value stored in the register. *)
-  | SIMD
+  | SIMD : [`SIMD] reg_class
 (* 128/256/512-bit SIMD registers. Different names are used when storing
    different sized values. *)
+
+type t = P : _ reg_class -> t [@@unboxed]
 
 include Reg_class_utils.T with type t := t
 

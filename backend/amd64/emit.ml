@@ -119,15 +119,15 @@ let zmm_reg_name = Array.init 16 (fun i -> X86_ast.ZMM i)
 let register_name typ phys_reg : X86_ast.arg =
   match (typ : Cmm.machtype_component) with
   | Int | Val | Addr ->
-    Reg64 int_reg_name.(Reg_class.reg_index_in_class GPR phys_reg)
+    Reg64 int_reg_name.(Reg_class.reg_index_in_class (P GPR) phys_reg)
   | Float | Float32 | Vec128 | Valx2 ->
-    Regf xmm_reg_name.(Reg_class.reg_index_in_class SIMD phys_reg)
+    Regf xmm_reg_name.(Reg_class.reg_index_in_class (P SIMD) phys_reg)
   | Vec256 ->
     I.require_vec256 ();
-    Regf ymm_reg_name.(Reg_class.reg_index_in_class SIMD phys_reg)
+    Regf ymm_reg_name.(Reg_class.reg_index_in_class (P SIMD) phys_reg)
   | Vec512 ->
     I.require_vec512 ();
-    Regf zmm_reg_name.(Reg_class.reg_index_in_class SIMD phys_reg)
+    Regf zmm_reg_name.(Reg_class.reg_index_in_class (P SIMD) phys_reg)
 
 let phys_rax = phys_reg Int 0
 
