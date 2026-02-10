@@ -2115,6 +2115,10 @@ let safe_abbrev env ty =
       cleanup_abbrev ();
       false
 
+let new_splice_ty t = newty2 ~level:(get_level t) (Tsplice t)
+let new_quote_ty t = newty2 ~level:(get_level t) (Tquote t)
+let new_eval_ty t = newty2 ~level:(get_level t) (Teval t)
+
 (* Expand the head of a type once.
    Raise Cannot_expand if the type cannot be expanded.
    May raise Escape, if a recursion was hidden in the type. *)
@@ -2123,10 +2127,13 @@ let rec try_expand_once env ty =
     Tconstr _ -> expand_abbrev env ty
   | Tsplice t ->
       let t = try_expand_once env t in
-      newty2 ~level:(get_level t) (Tsplice t)
+      new_splice_ty t
   | Tquote t ->
       let t = try_expand_once env t in
-      newty2 ~level:(get_level t) (Tquote t)
+      new_quote_ty t
+  | Teval t ->
+      let t = try_expand_once env t in
+      new_eval_ty t
   | _ -> raise Cannot_expand
 
 (* This one only raises Cannot_expand *)
@@ -2136,30 +2143,184 @@ let try_expand_safe env ty =
   with Escape _ ->
     Btype.backtrack snap; cleanup_abbrev (); raise Cannot_expand
 
-(* Cancel out a head-position pair of $ and <[_]>, or <[_]> and $. *)
-let rec try_quote_splice_cancel_once ty =
-  match get_desc ty with
+(* Note [Rewriting normal form]
+   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   Rewriting is used in typing of quotes, splices and evaluations.
+   We use it to normalise types with respect to the set of equations given by:
+   * Quote-splice isomorphism (<[$(t)]> = t and t = $(<[t]>)).
+   * Preservation of concrete types by eval (like [<[int]> eval = int] and
+       [<[s -> t]> eval = <[s]> eval -> <[t]> eval]).
+   * Eval coherency conditions (<[ $t eval ]> = t eval).
+
+   After applying rewriting exhaustively, we end up with the normal form
+   described in this note.
+
+   Since quotes and splices are inverses, we will more concisely write
+   [<[ t ]>^-1 = $t] and [$^-1 t = <[t]>].
+
+   For any type expression [t] after full head-rewriting, it is of the form
+   [t = <[t' eval^n]>^m] for natural [n], integer [m] and type expression [t']
+   without evals or concrete type formers in head-position. In essence
+   [t'] has to be a variable ([Tvar]/[Tunivar]).
+
+   Conceptually, it is much easier to think of expansions as applying to
+   [<[t]> eval] for some head-concrete [t].
+   However, our normal form is rather [<[t eval]>], which is more convenient
+   to uphold as an invariant: all evals are pushed as far in as possible,
+   with quotes and splices pulled out right outside.
+   Thankfully, we have that evals commute with:
+   * quotes: [<[t eval]> = <[t]> eval]
+     * by coherency, [ <[ t eval ]> = <[ $(<[t]>) eval ]> = <[t]> eval ]
+   * splices: [$(t eval) = $(t) eval]
+     * by coherency, [ $(t eval) = $(<[$t eval]>) = $t eval ] *)
+
+let new_quote_eval_ty t = new_quote_ty (new_eval_ty t)
+
+(* Perform one of the following head-position rewrites:
+   * Distribute an eval across a concrete (top-level) type constructor.
+   * Cancel a quote-splice pair. *)
+let rec try_rewrite_once env t =
+  let maybe_rewrite_once t =
+    try try_rewrite_once env t
+    with Cannot_expand -> t
+  in
+  match get_desc t with
+  (* Distribute evals under a quote and expand inner evals *)
   | Tquote t -> begin
+    match get_desc t with
+    | Teval t -> begin
+      (* By coherency, <[t eval]> = <[t]> eval, and the following rewrites
+         are from the perspective of the latter. *)
       match get_desc t with
-      | Tsplice t' -> t'
-      | _ ->
-          let t = try_quote_splice_cancel_once t in
-          (* New types are only constructed whenever we expand the subterm *)
-          newty2 ~level:(get_level t) (Tquote t)
+      | Tvar _ | Tunivar _ -> raise Cannot_expand
+      (* [<[t1 -> t2]> eval]  ==>  [<[t1]> eval -> <[t2]> eval] *)
+      | Tarrow (a, t1, t2, c) ->
+        (* Distribute across the parameter type's [Tpoly] immediately *)
+        let t1' = new_quote_eval_ty t1 |> maybe_rewrite_once in
+        let t2' = new_quote_eval_ty t2 in
+        Tarrow (a, t1', t2', c)
+      (* [<[t1 * t2]> eval]  ==>  [<[t1]> eval * <[t2]> eval] *)
+      | Ttuple tl ->
+        Ttuple (List.map (fun (l, t) -> (l, new_quote_eval_ty t)) tl)
+      (* [<[#(t1 * t2)]> eval]  ==>  [#(<[t1]> eval * <[t2]> eval)] *)
+      | Tunboxed_tuple tl ->
+        Tunboxed_tuple (List.map (fun (l, t) -> (l, new_quote_eval_ty t)) tl)
+      (* [<[(t1, t2) typ]> eval]  ==>  [(<[t1]> eval, <[t2]> eval) typ] *)
+      | Tconstr (p, tl, a) ->
+        (* CR-soon jbachurski: Is it safe to preserve [abbrev_memo] here? *)
+        Tconstr (p, List.map new_quote_eval_ty tl, a)
+      (* [<[ < .. > ]> eval]  ==>  [< <[..]> eval >] *)
+      | Tobject (t, ct) ->
+        Tobject (
+          maybe_rewrite_once (new_quote_eval_ty t),
+          ref (
+            Option.map
+              (fun (p, tl) -> p, List.map new_quote_eval_ty tl)
+              !ct))
+      (* [<[ < a: t, .. > ]> eval] ==> [<a : <[t]> eval, <[..]> eval >] *)
+      | Tfield (s, k, t1, t2) ->
+        (* Distribute across the method type's [Tpoly] immediately *)
+        Tfield (
+          s, k, maybe_rewrite_once (new_quote_eval_ty t1),
+          maybe_rewrite_once (new_quote_eval_ty t2))
+      (* [<[<[t]>]> eval] = [<[<[t]> eval]>] ==> [<[<[t eval]>]>] *)
+      | Tquote t ->
+        Tquote (new_quote_eval_ty t)
+      (* [<[ $t ]> eval] ==> [t eval] *)
+      | Tsplice t ->
+        Teval t
+      (* [<[ t eval ]> eval] ==> [<[t]> eval eval] *)
+      (* Propagate the quote to the inner eval as an 'expansion token' *)
+      | Teval t ->
+        Teval (try_rewrite_once env (new_quote_eval_ty t))
+      (* [<[ < > ]> eval] ==> [< >] *)
+      | Tnil -> Tnil
+      (* [<[ [ `A of t ... ] | ]> eval] ==> [ [ `A of <[t]> eval | ... ] ] *)
+      | Tvariant row ->
+        let Row { fields; more; closed; fixed; name} = row_repr row in
+        let map_rf rf =
+          match_row_field rf
+            ~present:(fun t ->
+              rf_present (Option.map new_quote_eval_ty t))
+            ~absent:(fun () -> rf_absent)
+            ~either:(fun no_arg ts matched use_ext_of ->
+              rf_either
+                ?use_ext_of ~no_arg (List.map new_quote_eval_ty ts) ~matched)
+        in
+        Tvariant
+          (create_row
+            ~fields:(List.map (fun (l, rf) -> l, map_rf rf) fields)
+            ~more ~closed ~fixed ~name)
+      (* [<['a. t]> eval] ==> ['b. (<[{$'b/'a} t]> eval)],
+         where {t/x} is a substitution of t for x. *)
+      | Tpoly (t, tl) ->
+        (* We quantify again, but with the univars [tl'] at an outer stage.
+           This means all instances of univars [tl] have to be replaced
+           by a corresponding instance in [tl'] spliced. *)
+        let copy tv =
+          newty3 ~level:(get_level tv) ~scope:(get_scope tv) (get_desc tv)
+          |> new_splice_ty
+        in
+        let tl', t' =
+          For_copy.with_scope (fun copy_scope ->
+            instance_poly' copy_scope ~keep_names:true
+              ~fixed:false ~partial:true ~copy_var:(Some copy) tl t)
+        in
+        let tl' =
+          ListLabels.map tl' ~f:(fun t ->
+            match get_desc t with Tsplice uv -> uv | _ -> assert false)
+        in
+        Tpoly (new_quote_eval_ty t', tl')
+      (*     [<[ module S with type typ = t ]> eval]
+         ==> [module S with type typ = <[t]> eval] *)
+      | Tpackage (p, fl) ->
+        Tpackage (p, List.map (fun (n, t) -> n, new_quote_eval_ty t) fl)
+      (* [<[ (of_kind k) ]> eval] ==> [of_kind k]] *)
+      | Tof_kind _ -> get_desc t
+      | Tlink _ | Tsubst _ -> assert false
+      end |> newty2 ~level:(get_level t)
+    (* [<[ <[ t ]> ]>] ==> [<[ (<[ t ]>) ]>] *)
+    | Tquote _ ->
+      new_quote_ty (try_rewrite_once env t)
+    (* [<[ $t ]>] ==> [t] ]>] *)
+    | Tsplice t ->
+      t
+    | _ -> raise Cannot_expand
     end
+  (* Expand any inner evals under splices or evals *)
   | Tsplice t -> begin
-      match get_desc t with
-      | Tquote t' -> t'
-      | _ ->
-          let t = try_quote_splice_cancel_once t in
-          newty2 ~level:(get_level t) (Tsplice t)
+    match get_desc t with
+    (* [$$t] ==> [$($t)] *)
+    | Tsplice _
+    (* [$(t eval)] ==> [$((t eval))] *)
+    | Teval _ ->
+      new_splice_ty (try_rewrite_once env t)
+    (* [$<[ t ]>] ==> [t] ]>] *)
+    | Tquote t ->
+      t
+    | _ -> raise Cannot_expand
+    end
+  (* Pull out any quotes/splices and expand inner evals *)
+  | Teval t -> begin
+    match get_desc t with
+    (* [<[t]> eval] ==> [<[t eval]>] *)
+    | Tquote t ->
+      new_quote_ty (new_eval_ty t)
+    (* [$t eval] ==> [$(t eval)] *)
+    | Tsplice t ->
+      new_splice_ty (new_eval_ty t)
+    (* [t eval eval] ==> [(t eval) eval] *)
+    | Teval _ ->
+      new_eval_ty (try_rewrite_once env t)
+    | _ -> raise Cannot_expand
     end
   | _ -> raise Cannot_expand
 
-(* Cancel out all head-position pairs of $ and <[_]>, or <[_]> and $. *)
-let rec try_quote_splice_cancel ty =
-  let ty' = try_quote_splice_cancel_once ty in
-  try try_quote_splice_cancel ty'
+(* Perform head-position rewrites exhaustively til we reach the normal form. *)
+let rec try_rewrite env ty =
+  let ty' = try_rewrite_once env ty in
+  try try_rewrite env ty'
   with Cannot_expand -> ty'
 
 (* Fully expand the head of a type. *)
@@ -2169,11 +2330,11 @@ let try_expand_head
     let ty' = try_once env ty in
     try loop try_once env ty'
     with Cannot_expand ->
-      try try_quote_splice_cancel ty'
+      try try_rewrite env ty'
       with Cannot_expand -> ty'
   in
   try loop try_once env ty
-  with Cannot_expand -> try_quote_splice_cancel ty
+  with Cannot_expand -> try_rewrite env ty
 
 (* Unsafe full expansion, may raise [Unify [Escape _]]. *)
 let expand_head_unif env ty =
@@ -2253,6 +2414,9 @@ let rec try_expand_once_opt env ty =
   | Tquote t ->
       let t = try_expand_once_opt env t in
       newty2 ~level:(get_level t) (Tquote t)
+  | Teval t ->
+      let t = try_expand_once_opt env t in
+      newty2 ~level:(get_level t) (Teval t)
   | _ -> raise Cannot_expand
 
 let try_expand_safe_opt env ty =
