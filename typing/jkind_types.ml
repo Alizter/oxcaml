@@ -332,11 +332,11 @@ module Sort = struct
       log_change (u, Clevel u.level);
       u.level <- new_level)
 
-  let set : var -> t option -> unit =
-   fun v t_op ->
+  let set : var -> t -> unit =
+   fun v t ->
     log_change (v, Ccontents v.contents);
-    v.contents <- t_op;
-    Option.iter (t_iter ~f:(fun u -> update_level u v)) t_op
+    v.contents <- Some t;
+    t_iter ~f:(fun u -> update_level u v) t
 
   module Static = struct
     (* Statically allocated values of various consts and sorts to save
@@ -389,57 +389,6 @@ module Sort = struct
         | Base b -> of_base b
         | Product cs -> Product (List.map of_const cs)
         | Univar uv -> Univar uv
-    end
-
-    module T_option = struct
-      let value = Some T.value
-
-      let void = Some T.void
-
-      let untagged_immediate = Some T.untagged_immediate
-
-      let float64 = Some T.float64
-
-      let float32 = Some T.float32
-
-      let word = Some T.word
-
-      let bits8 = Some T.bits8
-
-      let bits16 = Some T.bits16
-
-      let bits32 = Some T.bits32
-
-      let bits64 = Some T.bits64
-
-      let vec128 = Some T.vec128
-
-      let vec256 = Some T.vec256
-
-      let vec512 = Some T.vec512
-
-      let of_base = function
-        | Void -> void
-        | Value -> value
-        | Untagged_immediate -> untagged_immediate
-        | Float64 -> float64
-        | Float32 -> float32
-        | Word -> word
-        | Bits8 -> bits8
-        | Bits16 -> bits16
-        | Bits32 -> bits32
-        | Bits64 -> bits64
-        | Vec128 -> vec128
-        | Vec256 -> vec256
-        | Vec512 -> vec512
-
-      let rec of_const : Const.t -> t option = function
-        | Base b -> of_base b
-        | Product cs ->
-          Option.map
-            (fun x -> Product x)
-            (Misc.Stdlib.List.map_option of_const cs)
-        | Univar uv -> Some (Univar uv)
     end
 
     module Const = struct
@@ -506,7 +455,7 @@ module Sort = struct
       | None -> t
       | Some s ->
         let result = get s in
-        if result != s then set r (Some result);
+        if result != s then set r result;
         (* path compression *)
         result)
 
@@ -517,11 +466,11 @@ module Sort = struct
     | Var r -> (
       match r.contents with
       | None ->
-        set r Static.T_option.value;
+        set r Static.T.value;
         Static.Const.value
       | Some s ->
         let result = default_to_value_and_get s in
-        set r (Static.T_option.of_const result);
+        set r (Static.T.of_const result);
         (* path compression *)
         result)
 
@@ -578,14 +527,14 @@ module Sort = struct
     match v1.contents with
     | Some s1 -> equate_sort_univar s1 uv2
     | None ->
-      set v1 (Some (Univar uv2));
+      set v1 (Univar uv2);
       Equal_mutated_first
 
   and equate_var_base v1 b2 =
     match v1.contents with
     | Some s1 -> equate_sort_base s1 b2
     | None ->
-      set v1 (Static.T_option.of_base b2);
+      set v1 (Static.T.of_base b2);
       Equal_mutated_first
 
   and equate_var_sort v1 s2 =
@@ -603,14 +552,14 @@ module Sort = struct
       | Some s1, _ -> swap_equate_result (equate_var_sort v2 s1)
       | _, Some s2 -> equate_var_sort v1 s2
       | None, None ->
-        set v1 (Some (of_var v2));
+        set v1 (of_var v2);
         Equal_mutated_first
 
   and equate_var_product v1 s2 =
     match v1.contents with
     | Some s1 -> equate_sort_product s1 s2
     | None ->
-      set v1 (Some s2);
+      set v1 s2;
       Equal_mutated_first
 
   and equate_sort_product s1 s2 =
