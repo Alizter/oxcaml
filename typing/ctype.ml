@@ -274,18 +274,18 @@ let none = newty (Ttuple [])                (* Clearly ill-formed type *)
 
 (**** Control variable stage in inference *)
 
-let rec update_variable_stage stage_offset ty name jkind =
-  if stage_offset = 0 then ()
+let rec update_variable_stage stage_offset ty name jkind evals_to =
+  if stage_offset = 0 then set_var_evals_to ty evals_to
   else if stage_offset < 0 then begin
     let v = newvar2 ?name (get_level ty) jkind in
     let ty' = newty2 ~level:(get_level ty) (Tquote v) in
     link_type ty ty';
-    update_variable_stage (stage_offset + 1) v name jkind
+    update_variable_stage (stage_offset + 1) v name jkind evals_to
   end else begin
     let v = newvar2 ?name (get_level ty) jkind in
     let ty' = newty2 ~level:(get_level ty) (Tsplice v) in
     link_type ty ty';
-    update_variable_stage (stage_offset - 1) v name jkind
+    update_variable_stage (stage_offset - 1) v name jkind evals_to
   end
 
 (**** information for [Typecore.unify_pat_*] ****)
@@ -833,8 +833,9 @@ let rec generalize stage_offset ty =
     set_level ty generic_level;
     (* recur into abbrev for the speed *)
     begin match get_desc ty with
-    | Tvar name ->
-      update_variable_stage stage_offset ty name.name name.jkind;
+    | Tvar { name; jkind; evals_to } ->
+      set_var_evals_to ty None;
+      update_variable_stage stage_offset ty name jkind evals_to;
       iter_type_expr (generalize stage_offset) ty
     | Tvariant row ->
         if stage_offset <> 0 && is_Tvar (row_more row) then
@@ -3571,12 +3572,13 @@ let reify uenv t =
     if TypeSet.mem ty !visited then () else begin
       visited := TypeSet.add ty !visited;
       match get_desc ty with
-        Tvar { name; jkind } ->
+      | Tvar { name; jkind; evals_to } ->
           let level = get_level ty in
           let path, t = create_fresh_constr level name jkind in
           link_type ty t;
           if level < fresh_constr_scope then
-            raise_for Unify (Escape (escape (Constructor path)))
+            raise_for Unify (Escape (escape (Constructor path)));
+          Option.iter (fun { target } -> iterator target) evals_to
       | Tvariant r ->
           if not (static_row r) then begin
             if is_fixed r then iterator (row_more r) else
@@ -4126,21 +4128,100 @@ let complete_type_list ?(allow_absent=false) env fl1 lv2 mty2 fl2 =
   | res -> res
   | exception Exit -> raise Not_found
 
-(* Checks if a type is a type variable under some quotes or splices *)
+
+(** Check that we could use an evals-to constraint to unify [ty]. *)
+let can_constrain_eval ty =
+  let rec loop ty =
+    match get_desc ty with
+    | Tvar _ -> true
+    | Teval t -> loop t
+    | _ -> false
+  in
+  match get_desc ty with
+  | Teval _ -> loop ty
+  | _ -> false
+
+type trace_elt = { x : 'a. (type_expr, 'a) elt lazy_t }
+
+let with_trace (elt : trace_elt) f =
+  try f () with
+  | Unify_trace trace ->
+    raise_trace_for Unify (Lazy.force elt.x :: trace)
+  | Moregen_trace trace ->
+    raise_trace_for Moregen (Lazy.force elt.x :: trace)
+  | Equality_trace trace ->
+    raise_trace_for Equality (Lazy.force elt.x :: trace)
+
+(** Evals-to constrain the variable in [ty] to unify [ty] and [target].
+    Only called when [can_constrain_eval ty] is true.
+    [equate]s any necessarily equal types.  *)
+let rec constrain_eval equate ty ~target =
+  let evals_to = { target } in
+  match get_desc ty with
+  | Teval ty -> begin
+    match get_desc ty with
+    | Tvar { evals_to = evals_to' } -> begin
+      match evals_to' with
+        | Some ({ target = target' } as evals_to') -> begin
+          with_trace
+            { x = lazy (
+              Eval_incompatible (
+                { evals_what = ty; evals_to },
+                { evals_what = ty; evals_to = evals_to' })) }
+            (fun () -> equate target target')
+          end
+        | None ->
+          set_var_evals_to ty (Some evals_to)
+      end;
+    | Teval _ -> begin
+      let tv =
+        newvar2 ~evals_to (get_level ty)
+          (Jkind.Builtin.value ~why:Evaluation_result)
+      in
+      try constrain_eval equate ty ~target:tv
+      with Unify_trace trace ->
+        raise_trace_for Unify
+          (Eval_unsatisfied ({ evals_what = tv; evals_to }, Some ty) :: trace)
+      end
+    | _ -> assert false
+    end
+  | _ -> assert false
+
+(** Ensure that any existing evals-to constraint on [tv]
+    is consistent with substituting it for [ty].
+    [equate]s any necessarily equal types. *)
+let discharge_eval_constraint equate tv ty =
+  match get_desc tv with
+  | Tvar { evals_to = None; _ } -> ()
+  | Tvar { evals_to = Some { target } } -> begin
+    with_trace
+      { x = lazy (
+        Eval_unsatisfied ( { evals_what = tv; evals_to = { target } },
+        Some ty)) }
+      (fun () ->
+      set_var_evals_to tv None;
+      equate (new_eval_ty ty) target)
+    end
+  | _ -> assert false
+
+
+(* Checks if a type is a type variable under some quotes, splices, or evals *)
 let rec is_flexible_ty ty =
   match get_desc ty with
   | Tvar _ -> true
   | Tquote ty' -> is_flexible_ty ty'
   | Tsplice ty' -> is_flexible_ty ty'
+  | Teval ty' -> is_flexible_ty ty'
   | _ -> false
 
-(* Checks if a type is an instantiable type under some quotes or splices *)
+(* Checks if a type is an instantiable type under some quotes, splices, or evals *)
 let rec is_instantiable_ty env ty =
   match get_desc ty with
   | Tconstr (path, [], _) ->
       is_instantiable env ~for_jkind_eqn:false path
   | Tquote ty' -> is_instantiable_ty env ty'
   | Tsplice ty' -> is_instantiable_ty env ty'
+  | Teval ty' -> is_instantiable_ty env ty'
   | _ -> false
 
 (* Checks if a type is equatable under some quotes or splices *)
@@ -4180,7 +4261,7 @@ let unify_alloc_mode_for tr_exn a b =
    environment is built in subst. *)
 let rigid_variants = ref false
 
-let unify1_var uenv t1 t2 =
+let rec unify1_var uenv t1 t2 =
   let jkind = match get_desc t1 with
     | Tvar { jkind } -> jkind
     | _ -> assert false
@@ -4189,7 +4270,8 @@ let unify1_var uenv t1 t2 =
   let env = get_env uenv in
   match
     occur_univar_for Unify env t2;
-    unification_jkind_check uenv t2 (Jkind.disallow_left jkind)
+    unification_jkind_check uenv t2 (Jkind.disallow_left jkind);
+    discharge_eval_constraint (unify uenv) t1 t2
   with
   | () ->
       begin
@@ -4205,7 +4287,7 @@ let unify1_var uenv t1 t2 =
       false
 
 (* Called from unify3 *)
-let unify3_var uenv jkind1 t1' t2 t2' =
+and unify3_var uenv jkind1 t1' t2 t2' =
   occur_for Unify uenv t1' t2;
   (* There are two possible ways forward here. Either the variable [t1']
      will succeed in unifying with [t2], in which case we're done; or
@@ -4217,7 +4299,8 @@ let unify3_var uenv jkind1 t1' t2 t2' =
   let snap = snapshot () in
   match
     occur_univar_for Unify (get_env uenv) t2;
-    unification_jkind_check uenv t2' (Jkind.disallow_left jkind1)
+    unification_jkind_check uenv t2' (Jkind.disallow_left jkind1);
+    discharge_eval_constraint (unify uenv) t1' t2'
   with
   | () -> link_type t1' t2
   | exception Unify_trace _ when in_pattern_mode uenv ->
@@ -4267,7 +4350,7 @@ let unify3_var uenv jkind1 t1' t2 t2' =
       information is indeed lost, but it probably does not worth it.
 *)
 
-let rec unify uenv t1 t2 =
+and unify uenv t1 t2 =
   (* First step: special cases (optimizations) *)
   if unify_eq uenv t1 t2 then () else
   let reset_tracing = check_trace_gadt_instances (get_env uenv) in
@@ -4389,8 +4472,6 @@ and unify3 uenv t1 t1' t2 t2' =
       unify uenv t1 t2
   | (Tsplice t1, Tsplice t2) ->
       unify uenv t1 t2
-  | (Teval t1, Teval t2) ->
-      unify uenv t1 t2
   | (Tsplice s1, _) when is_flexible_ty s1 ->
       set_type_desc t2' d2;
       let t =
@@ -4415,6 +4496,18 @@ and unify3 uenv t1 t1' t2 t2' =
         newty3 ~level:(get_level t1') ~scope:(get_scope t1') (Tsplice t1')
       in
       unify uenv t s2
+  | (Teval _, Teval _) when can_constrain_eval t1' && can_constrain_eval t2' ->
+      if get_level t1' >= get_level t2' then
+        constrain_eval (unify uenv) t1' ~target:t2'
+      else
+        constrain_eval (unify uenv) t2' ~target:t1'
+  | (Teval _, _) when can_constrain_eval t1' ->
+      constrain_eval (unify uenv) t1' ~target:t2'
+  | (_, Teval _) when can_constrain_eval t2' ->
+      constrain_eval (unify uenv) t2' ~target:t1'
+  (* for irreducible evals on [Tconstr] and [Tunivar] *)
+  | (Teval t1, Teval t2) ->
+      unify uenv t1 t2
   | (Tfield _, Tfield _) -> (* special case for GADTs *)
       unify_fields uenv t1' t2'
   | _ ->
@@ -4956,6 +5049,7 @@ let unify_var uenv t1 t2 =
         update_level_for Unify env (get_level t1) t2;
         update_scope_for Unify (get_scope t1) t2;
         unification_jkind_check uenv t2 (Jkind.disallow_left jkind);
+        discharge_eval_constraint (unify uenv) t1 t2;
         link_type t1 t2;
         reset_trace_gadt_instances reset_tracing;
       with Unify_trace trace ->
@@ -5669,6 +5763,8 @@ let rec moregen inst_nongen variance type_pairs env t1 t2 =
         (* use [check], not [constrain], here because [constrain] would be like
         instantiating [t2], which we do not wish to do *)
         check_type_jkind_exn env Moregen t2 (Jkind.disallow_left jkind);
+        discharge_eval_constraint
+          (moregen inst_nongen variance type_pairs env) t1 t2;
         link_type t1 t2
     | (Tconstr (p1, [], _), Tconstr (p2, [], _)) when Path.same p1 p2 ->
         ()
@@ -5687,6 +5783,8 @@ let rec moregen inst_nongen variance type_pairs env t1 t2 =
               (* use [check], not [constrain], here because [constrain] would be like
               instantiating [t2], which we do not wish to do *)
               check_type_jkind_exn env Moregen t2 (Jkind.disallow_left jkind);
+              discharge_eval_constraint
+                (moregen inst_nongen variance type_pairs env) t1' t2;
               link_type t1' t2
           | (Tarrow ((l1,a1,r1), t1, u1, _),
              Tarrow ((l2,a2,r2), t2, u2, _)) when
@@ -5748,13 +5846,16 @@ let rec moregen inst_nongen variance type_pairs env t1 t2 =
               moregen inst_nongen variance type_pairs env t1 t2
           | (Tsplice t1, Tsplice t2) ->
               moregen inst_nongen variance type_pairs env t1 t2
-          | (Teval t1, Teval t2) ->
-              moregen inst_nongen variance type_pairs env t1 t2
           | (Tquote t1, _) ->
               let t2 = newty2 ~level:(get_level t2) (Tsplice t2) in
               moregen inst_nongen variance type_pairs env t1 t2
           | (Tsplice t1, _) ->
               let t2 = newty2 ~level:(get_level t2) (Tquote t2) in
+              moregen inst_nongen variance type_pairs env t1 t2
+          | (Teval _, _) when can_constrain_eval t1' ->
+              constrain_eval
+                (moregen inst_nongen variance type_pairs env) t1' ~target:t2'
+          | (Teval t1, Teval t2) ->
               moregen inst_nongen variance type_pairs env t1 t2
           | (_, _) ->
               raise_unexplained_for Moregen
@@ -6113,7 +6214,8 @@ let expand_head_rigid env ty =
   let ty' = expand_head env ty in
   rigid_variants := old; ty'
 
-let eqtype_subst type_pairs subst t1 k1 t2 k2 ~do_jkind_check =
+let eqtype_subst eqtype type_pairs subst ~do_jkind_check
+      (t1, k1, et1) (t2, k2, et2) =
   if List.exists
       (fun (t,t') ->
         let found1 = eq_type t1 t in
@@ -6125,6 +6227,23 @@ let eqtype_subst type_pairs subst t1 k1 t2 k2 ~do_jkind_check =
   else begin
     if do_jkind_check && not (Jkind.equal k1 k2)
       then raise_for Equality (Unequal_var_jkinds (t1, k1, t2, k2));
+    if do_jkind_check then begin
+      match et1, et2 with
+      | Some { target = et1 }, Some { target = et2 } -> begin
+        try eqtype et1 et2
+        with Equality_trace trace ->
+          raise_trace_for Equality (Eval_incompatible (
+            { evals_what = t1; evals_to = { target = et1} },
+            { evals_what = t2; evals_to = { target = et2 } }) :: trace)
+        end
+      | Some et1, None ->
+        raise_for Equality (Eval_unsatisfied ({
+          evals_what = t1; evals_to = et1 }, None))
+      | None, Some et2 ->
+        raise_for Equality (Eval_unsatisfied ({
+          evals_what = t2; evals_to = et2 }, None))
+      | None, None -> ()
+    end;
     subst := (t1, t2) :: !subst;
     TypePairs.add type_pairs (t1, t2)
   end
@@ -6149,8 +6268,11 @@ let rec eqtype rename type_pairs subst env ~do_jkind_check t1 t2 =
   if check_phys_eq t1 t2 then () else
   try
     match (get_desc t1, get_desc t2) with
-      (Tvar { jkind = k1 }, Tvar { jkind = k2 }) when rename ->
-        eqtype_subst type_pairs subst t1 k1 t2 k2 ~do_jkind_check
+    | (Tvar { jkind = k1; evals_to = et1 },
+       Tvar { jkind = k2; evals_to = et2 }) when rename ->
+        eqtype_subst (eqtype rename type_pairs subst env ~do_jkind_check)
+          type_pairs subst ~do_jkind_check
+          (t1, k1, et1) (t2, k2, et2)
     | (Tconstr (p1, [], _), Tconstr (p2, [], _)) when Path.same p1 p2 ->
         ()
     | (Tof_kind k1, Tof_kind k2) ->
@@ -6164,8 +6286,11 @@ let rec eqtype rename type_pairs subst env ~do_jkind_check t1 t2 =
         if not (TypePairs.mem type_pairs (t1', t2')) then begin
           TypePairs.add type_pairs (t1', t2');
           match (get_desc t1', get_desc t2') with
-            (Tvar { jkind = k1 }, Tvar { jkind = k2 }) when rename ->
-              eqtype_subst type_pairs subst t1' k1 t2' k2 ~do_jkind_check
+          | (Tvar { jkind = k1; evals_to = et1 },
+             Tvar { jkind = k2; evals_to = et2 }) when rename ->
+              eqtype_subst (eqtype rename type_pairs subst env ~do_jkind_check)
+                type_pairs subst ~do_jkind_check
+                (t1', k1, et1) (t2', k2, et2)
           | (Tarrow ((l1,a1,r1), t1, u1, _),
              Tarrow ((l2,a2,r2), t2, u2, _)) when
                (l1 = l2

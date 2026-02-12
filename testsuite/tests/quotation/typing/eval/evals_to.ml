@@ -21,14 +21,18 @@ end)
 val eval : 'a expr -> 'a eval = <fun>
 |}]
 
+(* unit-returning stubs *)
+let print_int (_ : int) = ()
+let print_string (_ : string) = ()
+[%%expect{|
+val print_int : int -> unit = <fun>
+val print_string : string -> unit = <fun>
+|}]
 
 (* We can type an unannotated eval *)
 
-let print_int (_ : int) = ()
-
 let () = print_int (eval <[ 2 + 2 ]>)
 [%%expect{|
-val print_int : int -> unit = <fun>
 |}]
 
 let () = print_int (eval <[ "foo" ^ "bar" ]>)  (* type error: int ~/~ string *)
@@ -79,17 +83,7 @@ val map : unit -> <[f:($('a) -> $('b)) -> $('a) list -> $('b) list]> eval =
 
 let map_int () : f:(int -> int) -> int list -> int list = map ()
 [%%expect{|
-Line 1, characters 58-64:
-1 | let map_int () : f:(int -> int) -> int list -> int list = map ()
-                                                              ^^^^^^
-Error: This expression has type
-         "<[f:($('a) -> $('b)) -> $('a) list -> $('b) list]> eval" =
-           "f:<[($('a) -> $('b)) eval]> -> <[($('a) list -> $('b) list) eval]>"
-       but an expression was expected of type
-         "f:(int -> int) -> int list -> int list"
-       Type "<[($('a) -> $('b)) eval]>" = "<[$('a) eval]> -> <[$('b) eval]>"
-       is not compatible with type "int -> int"
-       Type "<[$('a) eval]>" = "'a eval" is not compatible with type "int"
+val map_int : unit -> f:(int -> int) -> int list -> int list = <fun>
 |}]
 
 let map_int2 ()
@@ -98,18 +92,10 @@ let map_int2 ()
   -> (int * int * int) list
   = map ()
 [%%expect{|
-Line 5, characters 4-10:
-5 |   = map ()
-        ^^^^^^
-Error: This expression has type
-         "<[f:($('a) -> $('b)) -> $('a) list -> $('b) list]> eval" =
-           "f:<[($('a) -> $('b)) eval]> -> <[($('a) list -> $('b) list) eval]>"
-       but an expression was expected of type
-         "f:(int * int -> int * int * int) ->
-         (int * int) list -> (int * int * int) list"
-       Type "<[($('a) -> $('b)) eval]>" = "<[$('a) eval]> -> <[$('b) eval]>"
-       is not compatible with type "int * int -> int * int * int"
-       Type "<[$('a) eval]>" = "'a eval" is not compatible with type "int * int"
+val map_int2 :
+  unit ->
+  f:(int * int -> int * int * int) ->
+  (int * int) list -> (int * int * int) list = <fun>
 |}]
 
 let map_int2'
@@ -118,50 +104,79 @@ let map_int2'
   : (int * int * int) list
   = map () ~f x
 [%%expect{|
-Line 5, characters 12-13:
-5 |   = map () ~f x
-                ^
-Error: This expression has type "int * int -> int * int * int"
-       but an expression was expected of type
-         "<[$('a) eval]> -> <[$('b) eval]>"
-       Type "int * int" is not compatible with type "<[$('a) eval]>" = "'a eval"
+val map_int2' :
+  f:(int * int -> int * int * int) ->
+  (int * int) list -> (int * int * int) list = <fun>
 |}]
 
-let map_int2'' ~f x : (int * int * int) list = map ~f x
+let map_int2'' ~f x : (int * int * int) list = map () ~f x
 [%%expect{|
-Line 1, characters 47-55:
-1 | let map_int2'' ~f x : (int * int * int) list = map ~f x
-                                                   ^^^^^^^^
-Error: This expression has type
-         "<[($('a) list -> $('b) list) eval]>" =
-           "<[$('a) list eval]> -> <[$('b) list eval]>"
-       but an expression was expected of type "(int * int * int) list"
-  Hint: This function application is partial,
-  maybe some arguments are missing.
+val map_int2'' :
+  ('a constraint 'a eval = 'a eval as 'c) ('b constraint 'b eval =
+    int * int * int).
+    f:(<[$('a) eval]> -> <[$('b) eval]>) ->
+    <[$('a) list eval]> -> (int * int * int) list =
+  <fun>
 |}]
 
 
-(* format bug *)
+(** Evals-to consistency **)
+
 
 let must_evals_to_unit e = if true then eval e else ()
 [%%expect{|
-Line 1, characters 52-54:
-1 | let must_evals_to_unit e = if true then eval e else ()
-                                                        ^^
-Error: This expression has type "unit" but an expression was expected of type
-         "'a eval"
+val must_evals_to_unit : ('a constraint 'a eval = unit). 'a expr -> 'a eval =
+  <fun>
 |}]
 
-let () =
-  let f x : <[ _ format6 ]> expr = x in
-  must_unit
-    <[let p = $(f <[""]>) in
-      Format.printf p ]>
+let eval1_same e = function
+  | true  -> e |> eval |> print_int
+  | false -> e |> eval |> print_int
 [%%expect{|
-Line 3, characters 2-11:
-3 |   must_unit
-      ^^^^^^^^^
-Error: Unbound value "must_unit"
+val eval1_same : '_weak1 expr -> bool -> unit = <fun>
+|}]
+
+let eval1_diff e = function
+  | true  -> e |> eval |> print_int
+  | false -> e |> eval |> print_string
+[%%expect{|
+Line 3, characters 13-22:
+3 |   | false -> e |> eval |> print_string
+                 ^^^^^^^^^
+Error: This expression has type "'a eval"
+       but an expression was expected of type "string"
+       The constraints "'a eval = string" and "'a eval = int"
+       have to be compatible.
+|}]
+
+let eval2_same e = function
+  | true  -> e |> eval |> eval |> print_int
+  | false -> e |> eval |> eval |> print_int
+[%%expect{|
+val eval2_same : '_weak2 expr -> bool -> unit = <fun>
+|}]
+
+let eval2_diff e = function
+  | true  -> e |> eval |> eval |> print_int
+  | false -> e |> eval |> eval |> print_string
+[%%expect{|
+Line 3, characters 13-30:
+3 |   | false -> e |> eval |> eval |> print_string
+                 ^^^^^^^^^^^^^^^^^
+Error: This expression has type "'a eval"
+       but an expression was expected of type "string"
+       The constraints "'a eval = string" and "'a eval = int"
+       have to be compatible.
+|}]
+
+(* bigger example *)
+
+let f () : ('c. 'c eval -> 'b eval -> 'c eval)
+        -> 'a eval -> 'b eval -> 'a eval * 'b eval =
+  eval <[ fun (f : 'd. 'd -> _ -> 'd) x y -> (f x y, y) ]>
+[%%expect{|
+Uncaught exception: Stack overflow
+
 |}]
 
 
@@ -186,67 +201,45 @@ val i10 : 'a expr -> 'a eval -> bool -> 'a eval = <fun>
 |}]
 let i11 x y = function true -> eval x | false -> eval y
 [%%expect{|
-val i11 : 'a expr -> 'a expr -> bool -> 'a eval = <fun>
+val i11 :
+  'a ('b constraint 'b eval = 'a eval). 'a expr -> 'b expr -> bool -> 'a eval =
+  <fun>
 |}]
 
 (* 2 evals *)
 let i02 x y = function true -> x | false -> eval (eval y)
 [%%expect{|
-Line 1, characters 49-57:
-1 | let i02 x y = function true -> x | false -> eval (eval y)
-                                                     ^^^^^^^^
-Error: This expression has type "'a eval"
-       but an expression was expected of type "'b expr"
+val i02 : '_weak3 eval -> '_weak4 expr -> bool -> '_weak3 eval = <fun>
 |}]
 let i20 x y = function true -> eval (eval x) | false -> y
 [%%expect{|
-Line 1, characters 36-44:
-1 | let i20 x y = function true -> eval (eval x) | false -> y
-                                        ^^^^^^^^
-Error: This expression has type "'a eval"
-       but an expression was expected of type "'b expr"
+val i20 : '_weak5 expr -> '_weak6 eval -> bool -> '_weak6 eval = <fun>
 |}]
 let i12 x y = function true -> eval x | false -> eval (eval y)
 [%%expect{|
-Line 1, characters 54-62:
-1 | let i12 x y = function true -> eval x | false -> eval (eval y)
-                                                          ^^^^^^^^
-Error: This expression has type "'a eval"
-       but an expression was expected of type "'b expr"
+val i12 : '_weak7 expr -> '_weak8 expr -> bool -> '_weak7 eval = <fun>
 |}]
 let i21 x y = function true -> eval (eval x) | false -> eval y
 [%%expect{|
-Line 1, characters 36-44:
-1 | let i21 x y = function true -> eval (eval x) | false -> eval y
-                                        ^^^^^^^^
-Error: This expression has type "'a eval"
-       but an expression was expected of type "'b expr"
+val i21 :
+  ('a constraint 'a eval = '_weak10 eval).
+    '_weak9 expr -> 'a expr -> bool -> '_weak10 eval =
+  <fun>
 |}]
 let i22 x y = function true -> eval (eval x) | false -> eval (eval y)
 [%%expect{|
-Line 1, characters 36-44:
-1 | let i22 x y = function true -> eval (eval x) | false -> eval (eval y)
-                                        ^^^^^^^^
-Error: This expression has type "'a eval"
-       but an expression was expected of type "'b expr"
+val i22 : '_weak11 expr -> '_weak12 expr -> bool -> '_weak13 eval = <fun>
 |}]
 
 (* 3 evals *)
 let i03 x y = function true -> x | false -> eval (eval (eval y))
 [%%expect{|
-Line 1, characters 55-63:
-1 | let i03 x y = function true -> x | false -> eval (eval (eval y))
-                                                           ^^^^^^^^
-Error: This expression has type "'a eval"
-       but an expression was expected of type "'b expr"
+val i03 : '_weak14 eval -> '_weak15 expr -> bool -> '_weak14 eval = <fun>
 |}]
-let i33 x y = function true -> eval (eval (eval x)) | false -> eval (eval (eval y))
+let i33 x y =
+  function true -> eval (eval (eval x)) | false -> eval (eval (eval y))
 [%%expect{|
-Line 1, characters 42-50:
-1 | let i33 x y = function true -> eval (eval (eval x)) | false -> eval (eval (eval y))
-                                              ^^^^^^^^
-Error: This expression has type "'a eval"
-       but an expression was expected of type "'b expr"
+val i33 : '_weak16 expr -> '_weak17 expr -> bool -> '_weak18 eval = <fun>
 |}]
 
 
@@ -269,24 +262,7 @@ end = struct
   let id () = eval <[ fun x -> x ]>
 end
 [%%expect{|
-Lines 3-5, characters 6-3:
-3 | ......struct
-4 |   let id () = eval <[ fun x -> x ]>
-5 | end
-Error: Signature mismatch:
-       Modules do not match:
-         sig val id : unit -> <[$('a) -> $('a)]> eval end
-       is not included in
-         sig val id : unit -> 'a -> 'a end
-       Values do not match:
-         val id : unit -> <[$('a) -> $('a)]> eval
-       is not included in
-         val id : unit -> 'a -> 'a
-       The type "unit -> <[$('a) -> $('a)]> eval"
-       is not compatible with the type "unit -> 'b -> 'b"
-       Type "<[$('a) -> $('a)]> eval" = "<[$('a) eval]> -> <[$('a) eval]>"
-       is not compatible with type "'b -> 'b"
-       Type "<[$('a) eval]>" = "'a eval" is not compatible with type "'b"
+module M : sig val id : unit -> 'a -> 'a end
 |}]
 
 
@@ -302,7 +278,7 @@ module M : sig val f : unit -> int end
 |}]
 
 module M : sig
-  val f : unit -> string
+  val f : unit -> string (* type error: int ~/~ string *)
 end = struct
   let f () = eval <[ 42 ]>
 end
@@ -356,58 +332,81 @@ module M = struct
   let f e = function true -> eval e | false -> 42
 end
 [%%expect{|
-Line 2, characters 47-49:
-2 |   let f e = function true -> eval e | false -> 42
-                                                   ^^
-Error: This expression has type "int" but an expression was expected of type
-         "'a eval"
-|}]
-module M : sig
-  val f : <[int]> expr -> int
-end = struct
-  let f e = function true -> eval e | false -> 42
-end
-[%%expect{|
-Line 4, characters 47-49:
-4 |   let f e = function true -> eval e | false -> 42
-                                                   ^^
-Error: This expression has type "int" but an expression was expected of type
-         "'a eval"
-|}]
-module M : sig
-  val f : <[int]> expr -> <[int]> eval
-end = struct
-  let f e = function true -> eval e | false -> 42
-end
-[%%expect{|
-Line 4, characters 47-49:
-4 |   let f e = function true -> eval e | false -> 42
-                                                   ^^
-Error: This expression has type "int" but an expression was expected of type
-         "'a eval"
+module M :
+  sig val f : ('a constraint 'a eval = int). 'a expr -> bool -> 'a eval end
 |}]
 
+(* compatible *)
 module M : sig
-  val f : <[string]> expr -> string
+  val f : <[int]> expr -> bool -> int
 end = struct
   let f e = function true -> eval e | false -> 42
 end
 [%%expect{|
-Line 4, characters 47-49:
+module M : sig val f : <[int]> expr -> bool -> int end
+|}]
+
+(* incompatible, type error: evals-to int ~/~ evals-to string *)
+module M : sig
+  val f : <[string]> expr -> bool -> string
+end = struct
+  let f e = function true -> eval e | false -> 42
+end
+[%%expect{|
+Lines 3-5, characters 6-3:
+3 | ......struct
 4 |   let f e = function true -> eval e | false -> 42
-                                                   ^^
-Error: This expression has type "int" but an expression was expected of type
-         "'a eval"
+5 | end
+Error: Signature mismatch:
+       Modules do not match:
+         sig
+           val f : ('a constraint 'a eval = int). 'a expr -> bool -> 'a eval
+         end
+       is not included in
+         sig val f : <[string]> expr -> bool -> string end
+       Values do not match:
+         val f : ('a constraint 'a eval = int). 'a expr -> bool -> 'a eval
+       is not included in
+         val f : <[string]> expr -> bool -> string
+       The type "'a expr -> bool -> 'a eval" is not compatible with the type
+         "<[string]> expr -> bool -> string"
+       Type "<[string]> eval" = "string" is not compatible with type "int"
+       The constraint "'a eval = int" has to be satisfied for "'a = <[string]>".
+|}]
+
+(* perhaps surprisingly, compatible both ways due to surjectivity of eval *)
+module M : sig
+  val id : 'a -> 'a
+end = struct
+  let id : 'b eval -> 'b eval = fun x -> x
+end
+[%%expect{|
+Lines 3-5, characters 6-3:
+3 | ......struct
+4 |   let id : 'b eval -> 'b eval = fun x -> x
+5 | end
+Error: Signature mismatch:
+       Modules do not match:
+         sig
+           val id :
+             ('b constraint 'b eval = 'b eval as 'a). 'b eval -> 'b eval
+         end
+       is not included in
+         sig val id : 'a -> 'a end
+       Values do not match:
+         val id : ('b constraint 'b eval = 'b eval as 'a). 'b eval -> 'b eval
+       is not included in
+         val id : 'a -> 'a
+       The type "'a eval -> 'a eval" is not compatible with the type "'b -> 'b"
+       Type "'a eval" is not compatible with type "'b"
+       The constraints "'a eval = 'b" and "'a eval = 'a eval as 'c"
+       have to be compatible.
 |}]
 module M : sig
-  val f : <[string]> expr -> <[string]> eval
+  val id : 'a eval -> 'a eval
 end = struct
-  let f e = function true -> eval e | false -> 42
+  let id : 'b -> 'b = fun x -> x
 end
 [%%expect{|
-Line 4, characters 47-49:
-4 |   let f e = function true -> eval e | false -> 42
-                                                   ^^
-Error: This expression has type "int" but an expression was expected of type
-         "'a eval"
+module M : sig val id : 'a eval -> 'a eval end
 |}]

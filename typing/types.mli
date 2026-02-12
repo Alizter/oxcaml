@@ -281,7 +281,10 @@ and abbrev_memo =
     This is only allowed when the real type is known.
 *)
 
-and evals_to = |
+(** Description of an evals-to constraint on a type variable or declaration.
+    The constraint is equivalent to ['a eval = target] for a constrained
+    type ['a]. *)
+and evals_to = { target : type_expr }
 
 (**** Jkinds ****)
 
@@ -1246,7 +1249,8 @@ val set_type_desc: type_expr -> type_desc -> unit
 val set_level: type_expr -> int -> unit
 val set_scope: type_expr -> int -> unit
 val set_var_jkind: type_expr -> jkind_lr -> unit
-        (* May only be called on Tvars *)
+val set_var_evals_to: type_expr -> evals_to option -> unit
+        (* [set_var_*] functions may only be called on Tvars *)
 val set_name:
     (Path.t * type_expr list) option ref ->
     (Path.t * type_expr list) option -> unit

@@ -1684,18 +1684,28 @@ and tree_of_typexp mode alloc_mode ty =
 (* qtvs = quantified type variables *)
 (* this silently drops any arguments that are not generic Tvar or Tunivar *)
 and tree_of_qtvs qtvs =
-  let tree_of_qtv v : (string * out_jkind option) option =
+  let tree_of_qtv v : out_var_constraint option =
     (* CR layouts: We ignore nullability here to avoid needlessly printing
        ['a : value_or_null] when it's not relevant (most cases).
        Unfortunately, this makes error messages really confusing, because
        we don't consider jkind annotations. *)
-    let tree jkind =
-      Some (Names.name_of_type Names.new_name v,
-            out_jkind_option_of_jkind ~ignore_null:true jkind)
+    let tree jkind evals_to =
+      Some {
+        name =
+          Names.name_of_type Names.new_name v;
+        jkind =
+          out_jkind_option_of_jkind ~ignore_null:true jkind;
+        evals_to =
+          Option.map
+            (fun { target } ->
+              tree_of_typexp Type_scheme Alloc.Const.legacy target)
+            evals_to }
     in
     match v.desc with
-    | Tvar { jkind } when v.level = generic_level -> tree jkind
-    | Tunivar { jkind } -> tree jkind
+    | Tvar { jkind; evals_to } when v.level = generic_level ->
+      tree jkind evals_to
+    | Tunivar { jkind; evals_to } ->
+      tree jkind evals_to
     | _ -> None
   in
   List.filter_map tree_of_qtv qtvs
@@ -1896,14 +1906,16 @@ let prepare_type_constructor_arguments args =
 
 (* returns an empty list if no variables in the list have a jkind annotation *)
 let zap_qtvs_if_boring qtvs =
-  if List.exists (fun (_v, l) -> Option.is_some l) qtvs
-  then qtvs
-  else []
+  let is_boring = function
+    | { name = _; jkind = None; evals_to = None } -> true
+    | _ -> false
+  in
+  if List.for_all is_boring qtvs then [] else qtvs
 
 (* get the free variables with their jkinds; do this *after* converting the
    type itself, so that the type names are available.
    This implements Case (C3) from Note [When to print jkind annotations]. *)
-let extract_qtvs tyl =
+let extract_qtvs tyl : out_var_constraints =
   let fvs = Ctype.free_non_row_variables_of_list tyl in
   (* The [Ctype.free*variables] family of functions returns the free
      variables in reverse order they were encountered in the list of types.
@@ -3238,6 +3250,23 @@ let explain_incompatible_fields name (diff: Types.type_expr Errortrace.diff) =
     (Style.as_inline_code type_expr_with_reserved_names) diff.got
     (Style.as_inline_code type_expr_with_reserved_names) diff.expected
 
+let print_constraint ~suffix ppf
+    Errortrace.{ evals_what; evals_to = { target }} =
+  dprintf "%a%s =@ %a"
+    type_expr_with_reserved_names evals_what suffix
+    type_expr_with_reserved_names target
+    ppf
+
+let print_constraint =
+  Style.as_inline_code (print_constraint ~suffix:"")
+and print_eval_constraint =
+  Style.as_inline_code (print_constraint ~suffix:" eval")
+
+let reserve_names_in_eval_constraint
+    Errortrace.{ evals_what; evals_to = { target }} =
+  reserve_names evals_what;
+  reserve_names target
+
 let explanation (type variety) intro prev env
   : (Errortrace.expanded_type, variety) Errortrace.elt -> _ = function
   | Errortrace.Diff {got; expected} ->
@@ -3308,6 +3337,26 @@ let explanation (type variety) intro prev env
       Some (dprintf "@ because their kinds are different.\
                      @ @[<v>%t@;%t@]"
               (fmt_history "the first" k1) (fmt_history "the second" k2))
+  | Errortrace.Eval_unsatisfied (c, Some target) ->
+      reserve_names_in_eval_constraint c;
+      Some (
+        dprintf
+          "@,@[The constraint@ %a@ has to be satisfied for@ %a.@]"
+          print_eval_constraint c
+          print_constraint { c with evals_to = { target } })
+  | Errortrace.Eval_unsatisfied (c, None) ->
+      reserve_names_in_eval_constraint c;
+      Some (
+        dprintf
+          "@,@[The constraint@ %a@ has to be satisfied.@]"
+          print_eval_constraint c)
+  | Errortrace.Eval_incompatible (c, c') ->
+      reserve_names_in_eval_constraint c;
+      reserve_names_in_eval_constraint c';
+      Some (
+        dprintf
+          "@,@[The constraints@ %a and@ %a@ have to be compatible.@]"
+          print_eval_constraint c print_eval_constraint c')
 
 let mismatch intro env trace =
   Errortrace.explain trace (fun ~prev h -> explanation intro prev env h)
@@ -3375,7 +3424,7 @@ let error trace_format mode subst env tr txt1 ppf txt2 ty_expect_explanation =
            | Unequal_tof_kind_jkinds _) ->
         true
     | Some (Diff _ | Escape _ | Variant _ | Obj _ | Incompatible_fields _
-           | Rec_occur _)
+           | Rec_occur _ | Eval_unsatisfied _ | Eval_incompatible _)
     | None ->
         false
   in

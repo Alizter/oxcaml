@@ -98,6 +98,10 @@ type 'variety obj =
   (* Unification *)
   | Self_cannot_be_closed : unification obj
 
+type eval_constraint =
+  { evals_what : type_expr;
+    evals_to : evals_to; }
+
 type ('a, 'variety) elt =
   (* Common *)
   | Diff : 'a diff -> ('a, _) elt
@@ -113,6 +117,8 @@ type ('a, 'variety) elt =
   | Unequal_var_jkinds :
       type_expr * jkind_lr * type_expr * jkind_lr -> ('a, _) elt
   | Unequal_tof_kind_jkinds : jkind_lr * jkind_lr -> ('a, _) elt
+  | Eval_unsatisfied  : eval_constraint * type_expr option -> ('a, _) elt
+  | Eval_incompatible : eval_constraint * eval_constraint -> ('a, _) elt
 
 type ('a, 'variety) t = ('a, 'variety) elt list
 
@@ -130,6 +136,8 @@ let map_elt (type variety) f : ('a, variety) elt -> ('b, variety) elt = function
   | Bad_jkind_sort _ as x -> x
   | Unequal_var_jkinds _ as x -> x
   | Unequal_tof_kind_jkinds _ as x -> x
+  | Eval_unsatisfied _ as x -> x
+  | Eval_incompatible _ as x -> x
 
 let map f t = List.map (map_elt f) t
 

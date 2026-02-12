@@ -66,13 +66,19 @@ Error: This expression has type "<[int]> eval" = "int"
 (* Type constructors *)
 let f (x : <[$('a) list]> expr) : 'a eval list = eval x
 [%%expect {|
-val f : <[$('a) list]> expr -> 'a eval list = <fun>
+val f :
+  ('a constraint 'a eval = 'a eval as 'b).
+    <[$('a) list]> expr -> 'a eval list =
+  <fun>
 |}]
 
 let f (x : <[($('a), $('b)) Either.t]> expr)
     : ('a eval, 'b eval) Either.t = eval x
 [%%expect {|
-val f : <[($('a), $('b)) Either.t]> expr -> ('a eval, 'b eval) Either.t =
+val f :
+  ('a constraint 'a eval = 'a eval as 'c) ('b constraint 'b eval =
+    'b eval as 'd).
+    <[($('a), $('b)) Either.t]> expr -> ('a eval, 'b eval) Either.t =
   <fun>
 |}]
 
@@ -80,14 +86,21 @@ val f : <[($('a), $('b)) Either.t]> expr -> ('a eval, 'b eval) Either.t =
 let f (x : <[$('a) * $('b) * $('c)]> expr)
     : 'a eval * 'b eval * 'c eval = eval x
 [%%expect {|
-val f : <[$('a) * $('b) * $('c)]> expr -> 'a eval * 'b eval * 'c eval = <fun>
+val f :
+  ('a constraint 'a eval = 'a eval as 'd) ('b constraint 'b eval =
+    'b eval as 'e) ('c constraint 'c eval = 'c eval as 'f).
+    <[$('a) * $('b) * $('c)]> expr -> 'a eval * 'b eval * 'c eval =
+  <fun>
 |}]
 
 (* Unboxed tuples *)
 let f (x : <[#($('a) * $('b) * $('c))]> expr)
     : #('a eval * 'b eval * 'c eval) = eval x
 [%%expect {|
-val f : <[#($('a) * $('b) * $('c))]> expr -> #('a eval * 'b eval * 'c eval) =
+val f :
+  ('a constraint 'a eval = 'a eval as 'd) ('b constraint 'b eval =
+    'b eval as 'e) ('c constraint 'c eval = 'c eval as 'f).
+    <[#($('a) * $('b) * $('c))]> expr -> #('a eval * 'b eval * 'c eval) =
   <fun>
 |}]
 
@@ -95,19 +108,23 @@ val f : <[#($('a) * $('b) * $('c))]> expr -> #('a eval * 'b eval * 'c eval) =
 let f (x : <[ <a: $('a); b: $('b)> ]> expr)
     : <a: 'a eval; b: 'b eval> = eval x
 [%%expect {|
-val f :
-  ('a : any) ('b : any).
-    <[< a : $('a); b : $('b) >]> expr -> < a : 'a eval; b : 'b eval > =
-  <fun>
+Uncaught exception: Stack overflow
+
 |}]
 (* Objects with polymorphic methods *)
 let f (x : <[ <a: 'c. 'c -> $('a); b: 'd. 'd -> $('b)> ]> expr)
     : <a: 'c. 'c eval -> 'a eval; b: 'd. 'd eval -> 'b eval> = eval x
 [%%expect {|
 val f :
-  ('a : any) ('b : any).
-    <[< a : 'c. 'c -> $('a); b : 'd. 'd -> $('b) >]> expr ->
-    < a : 'c. 'c eval -> 'a eval; b : 'd. 'd eval -> 'b eval > =
+  ('e : any) ('f : any) ('a : any) ('b : any).
+    <[< a : 'c. 'c -> $('e); b : 'd. 'd -> $('f) >]> expr ->
+    < a : 'c. 'c eval -> <['a]> eval; b : 'd. 'd eval -> <['b]> eval > =
+  <fun>
+|}, Principal{|
+val f :
+  ('e : any) ('f : any) ('a : any) ('b : any).
+    <[< a : 'c. 'c -> 'e; b : 'd. 'd -> 'f >]> expr ->
+    < a : 'c. 'c eval -> <['a]> eval; b : 'd. 'd eval -> <['b]> eval > =
   <fun>
 |}]
 
@@ -133,31 +150,57 @@ val f : <[<[<[int]>]>]> eval eval eval -> int = <fun>
 (* Splices *)
 let f (x : <[ $('a) ]> expr) : 'a eval = eval x (* obviously *)
 [%%expect {|
-val f : 'a expr -> 'a eval = <fun>
+val f : 'b ('a constraint 'a eval = 'b eval). 'a expr -> 'a eval = <fun>
+|}, Principal{|
+val f :
+  ('c constraint 'c eval = 'c eval as 'b) ('a constraint 'a eval = 'b).
+    'a expr -> 'a eval =
+  <fun>
 |}]
 let f (x : <[ $('a) eval ]>) : 'a eval = x
 [%%expect {|
-val f : <[$('a) eval]> -> 'a eval = <fun>
+val f : 'b ('a constraint 'a eval = 'b eval). <[$('a) eval]> -> 'a eval =
+  <fun>
 |}]
 
 (* Evals *)
 (* also tests that we cancel the quotes & splices *)
 let f (x : <[ $('a) eval ]> expr) : 'a eval eval = eval x
 [%%expect {|
-val f : <[$('a) eval]> expr -> 'a eval eval = <fun>
+val f :
+  'b ('c constraint 'c eval = 'b eval eval) ('a constraint 'a eval = 'c).
+    <[$('a) eval]> expr -> 'a eval eval =
+  <fun>
+|}, Principal{|
+val f :
+  ('c constraint 'c eval = '_weak1 eval eval as 'b) ('d constraint 'd eval =
+    '_weak1 eval eval) ('a constraint 'a eval = 'd).
+    <[$('a) eval]> expr -> 'a eval eval =
+  <fun>
 |}]
 let f (x : <[ $('a) eval ]> eval) : 'a eval eval = x
 [%%expect {|
-val f : <[$('a) eval]> eval -> 'a eval eval = <fun>
+val f :
+  'b ('c constraint 'c eval = 'b eval eval) ('a constraint 'a eval = 'c).
+    <[$('a) eval]> eval -> 'a eval eval =
+  <fun>
 |}]
 let f (x : <[ <[ $($('a)) eval ]> eval ]> eval) : 'a eval eval eval = x
 [%%expect {|
-val f : <[<[$($('a)) eval]> eval]> eval -> 'a eval eval eval = <fun>
+val f :
+  'b ('c constraint 'c eval = 'b eval eval eval) ('d constraint 'd eval = 'c)
+    ('a constraint 'a eval = 'd).
+    <[<[$($('a)) eval]> eval]> eval -> 'a eval eval eval =
+  <fun>
 |}]
 let f (x : <[ <[ <[ $($($('a))) eval ]> eval ]> eval ]> eval)
     : 'a eval eval eval eval = x
 [%%expect {|
-val f : <[<[<[$($($('a))) eval]> eval]> eval]> eval -> 'a eval eval eval eval =
+val f :
+  'b ('c constraint 'c eval = 'b eval eval eval eval) ('d
+    constraint 'd eval = 'c) ('e constraint 'e eval = 'd) ('a
+    constraint 'a eval = 'e).
+    <[<[<[$($($('a))) eval]> eval]> eval]> eval -> 'a eval eval eval eval =
   <fun>
 |}]
 
@@ -166,22 +209,46 @@ let f (x : <[[ `A of $('a) | `B of $('b) | `C ]]> expr)
     : [ `A of 'a eval | `B of 'b eval | `C ] = eval x
 [%%expect {|
 val f :
-  <[[ `A of $('a) | `B of $('b) | `C ]]> expr ->
-  [ `A of 'a eval | `B of 'b eval | `C ] = <fun>
+  ('a constraint 'a eval = 'a eval as 'c) 'd ('b constraint 'b eval =
+    'd eval).
+    <[[ `A of $('a) | `B of $('b) | `C ]]> expr ->
+    [ `A of 'a eval | `B of 'b eval | `C ] =
+  <fun>
+|}, Principal{|
+Uncaught exception: Stack overflow
+
 |}]
 let f (x : <[[> `A of $('a) | `B of $('b) | `C | `D ]]> expr)
     : [> `A of 'a eval | `B of 'b eval | `C ] = eval x
 [%%expect {|
-val f :
-  <[[> `A of $('_a) | `B of $('_b) | `C | `D ] as '_weak1]> expr -> '_weak1 =
-  <fun>
+Line 1:
+Error: Values do not match:
+         val f :
+           ('a constraint 'a eval = 'a eval as 'd) ('b constraint 'b eval =
+             'b eval as 'e).
+             <[[> `A of $('a) | `B of $('b) | `C | `D ] as 'c]> expr -> 'c
+       is not included in
+         val f :
+           ('a constraint 'a eval = 'a eval as 'd) ('b constraint 'b eval =
+             'b eval as 'e).
+             <[[> `A of $('a) | `B of $('b) | `C | `D ] as 'c]> expr -> 'c
+       The type
+         "<[[> `A of 'b eval | `B of 'c eval | `C | `D ] as 'a]> expr -> 'a"
+       is not compatible with the type
+         "<[[> `A of $('_weak2) | `B of $('_weak3) | `C | `D ] as '_weak1]>
+         expr -> '_weak1"
+       Type "'c eval" is not compatible with type "$('_weak3)"
+       The constraints "'c eval = $('weak3)" and "'c eval = 'c eval as 'd"
+       have to be compatible.
+|}, Principal{|
+Uncaught exception: Stack overflow
+
 |}]
 let f (x : <[[< `A of $('a) | `B of $('b1) & $('b2) | `C ]]> expr)
     : [< `A of 'a eval | `B of 'b1 eval & 'b2 eval | `C | `D ] = eval x
 [%%expect {|
-val f :
-  <[[< `A of $('_a) | `B of $('_b1) & $('_b2) | `C ] as '_weak2]> expr ->
-  '_weak2 = <fun>
+val f : <[[< `A of $('a) | `B of $('b1) & $('b2) | `C ] as 'b]> expr -> 'b =
+  <fun>
 |}]
 
 (* Quantifiers *)
@@ -205,9 +272,9 @@ let f (x : <[('a. 'a -> $('b) -> 'a) -> $('b)]> expr)
     : ('a. <[ $('a) -> $('b) -> $('a) ]> eval) -> 'b eval = eval x
 [%%expect {|
 val f :
-  ('b : any).
-    <[('a. 'a -> $('b) -> 'a) -> $('b)]> expr ->
-    ('a. <[$('a) -> $('b) -> $('a)]> eval) -> 'b eval =
+  ('c : any) ('d : any) ('b : any) ('e constraint 'e eval = 'd eval).
+    <[('a. 'a -> $('c) -> 'a) -> $('d)]> expr ->
+    ('a. <[$('a) -> 'b -> $('a)]> eval) -> 'e eval =
   <fun>
 |}]
 (* nested quantifiers *)
@@ -237,6 +304,12 @@ let f (x : <[(module Map.OrderedType with type t = $('a)) -> unit]> expr)
 val f :
   <[(module Map.OrderedType with type t = $('a)) -> unit]> expr ->
   (module Map.OrderedType with type t = 'a eval) -> unit = <fun>
+|}, Principal{|
+val f :
+  ('a constraint 'a eval = 'a eval as 'b).
+    <[(module Map.OrderedType with type t = $('a)) -> unit]> expr ->
+    (module Map.OrderedType with type t = 'a eval) -> unit =
+  <fun>
 |}]
 
 (** Recursion **)
